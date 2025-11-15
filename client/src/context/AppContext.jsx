@@ -1,0 +1,126 @@
+import { createContext, useContext, useEffect, useState, useCallback } from "react";
+import axios from "axios";
+import { useAuth, useUser } from "@clerk/clerk-react";
+import { useLocation, useNavigate } from "react-router-dom";
+import toast from "react-hot-toast";
+
+axios.defaults.baseURL = import.meta.env.VITE_BASE_URL
+
+export const AppContext = createContext()
+
+export const AppProvider = ({ children })=>{
+
+    const [isAdmin, setIsAdmin] = useState(false)
+    const [shows, setShows] = useState([])
+    const [destinations, setDestinations] = useState([])
+    // const [bookings, setBookings] = useState([])
+    const [bookingsApi, setBookingsApi] = useState([])
+    const [favoriteMovies, setFavoriteMovies] = useState([])
+
+    const image_base_url = import.meta.env.VITE_TMDB_IMAGE_BASE_URL;
+
+    const {user} = useUser()
+    const {getToken} = useAuth()
+    const location = useLocation()
+    const navigate = useNavigate()
+
+    const fetchIsAdmin = async ()=>{
+        try {
+            const {data} = await axios.get('/api/admin/is-admin', {headers: {Authorization: `Bearer ${await getToken()}`}})
+
+            console.log('data: ADMIN', data)
+            // setIsAdmin(data.isAdmin)
+            setIsAdmin(true)
+
+            if(data.isAdmin && location.pathname.startsWith('/admin')){
+                navigate('/admin')
+                toast.error('You are not authorized to access admin dashboard')
+            }
+        } catch (error) {
+            console.error(error)
+        }
+    }
+
+    const fetchShows = async ()=>{
+        try {
+            const { data } = await axios.get('/api/destinations')
+            if(data.success){
+                setShows(data.destinations || [])
+                setDestinations(data.destinations || [])
+            }else{
+                toast.error(data.message)
+            }
+        } catch (error) {
+            console.error(error)
+        }
+    }
+
+    
+    const fetchBookings = async ()=>{
+        try {
+            const { data } = await axios.get('/api/bookings')
+            console.log('bookings data:', data)
+            if(data.success){
+                setBookingsApi(data.bookings || [])
+            }else{
+                toast.error(data.message)
+            }
+        } catch (error) {
+            console.error(error)
+        }
+    }
+
+    const fetchFavoriteMovies = useCallback(async ()=>{
+        try {
+            const token = getToken ? await getToken() : null;
+            if(!token){
+                setFavoriteMovies([]);
+                return;
+            }
+
+            const { data } = await axios.get('/api/user/favorites', {
+                headers: {Authorization: `Bearer ${token}`}
+            })
+
+            if(data?.success){
+                setFavoriteMovies(data.destinations || data.movies || [])
+            }else{
+                toast.error(data?.message || 'Unable to load favorites')
+                setFavoriteMovies([])
+            }
+        } catch (error) {
+            console.error(error)
+            setFavoriteMovies([])
+        }
+    }, [axios, getToken])
+
+    useEffect(()=>{
+        fetchShows()
+        fetchBookings()
+    },[])
+
+    useEffect(()=>{
+        if(user){
+            fetchIsAdmin()
+            fetchFavoriteMovies()
+        } else {
+            setFavoriteMovies([])
+        }
+    },[user, fetchFavoriteMovies])
+
+    const value = {
+        axios,
+        fetchIsAdmin,
+        fetchShows,
+        user, getToken, navigate, isAdmin, shows, destinations, bookingsApi,
+        favoriteMovies, fetchFavoriteMovies, image_base_url, fetchBookings
+    }
+
+    return (
+        <AppContext.Provider value={value}>
+            { children }
+        </AppContext.Provider>
+    )
+}
+
+export const useAppContext = ()=> useContext(AppContext)
